@@ -43,14 +43,18 @@ colour. The format is described in `docs/modules.md` in the Clean Your TV reposi
 2. Optional: get a free [Movie of the Night](https://developers.movieofthenight.com/) key. It lets the app open
    titles directly on Disney+, HBO Max, Prime Video, Apple TV and some Netflix titles. Without it, these apps open on
    their search or home screen.
-3. Add the keys to `local.properties`, which Git ignores:
+3. Optional: YouSee Play's web app key, for YouSee's own rows. Open <https://play.yousee.dk> logged in, open
+   DevTools (F12) → Network, click around, and copy the `x-api-key` header from a request to `secure.yousee.tv`.
+   Without it, YouSee is looked up on TMDb like the other services.
+4. Add the keys to `local.properties`, which Git ignores:
 
    ```properties
    tmdb.key=<your TMDb key>
    motn.key=<your Movie of the Night key>
+   yousee.key=<YouSee Play's x-api-key>
    ```
 
-4. List your services in [`config.xml`](app/src/main/res/values/config.xml). Each line has the service's name
+5. List your services in [`config.xml`](app/src/main/res/values/config.xml). Each line has the service's name
    on TMDb, then `|`, then the package of its Android TV app:
 
    ```xml
@@ -58,7 +62,9 @@ colour. The format is described in `docs/modules.md` in the Clean Your TV reposi
    <item>drtv:DRTV|dk.dr.tvplayer</item>
    ```
 
-   `drtv:` and `viaplay:` read from those services' own catalogues. Outside Denmark, also set `region` and
+   `drtv:`, `viaplay:` and `yousee:` read from those services' own catalogues. `yousee:` takes YouSee Play's
+   "De største nye film" and "De største serier lige nu" rows (`yousee_movies` and `yousee_series`), leaves out
+   rentals and opens titles directly in the YouSee app. Outside Denmark, also set `region` and
    `language` in the same file.
 
 ## Build and install
@@ -77,7 +83,7 @@ The keys are compiled into the APK, so don't share it.
 | Source | Used for |
 |---|---|
 | [TMDb](https://www.themoviedb.org/) | Titles, posters, plots and which service has what (data from JustWatch). *This product uses the TMDB API but is not endorsed or certified by TMDB.* |
-| DRTV and Viaplay | Their own catalogues, through unofficial APIs. |
+| DRTV, Viaplay and YouSee Play | Their own catalogues, through unofficial APIs. |
 | [Wikidata](https://www.wikidata.org/) | Netflix ids, for opening titles directly. |
 | [Movie of the Night](https://www.movieofthenight.com/) | Links to titles on Disney+, HBO Max, Prime Video and Apple TV. Asked only when you press a service's button. |
 | YouTube | Trailers, in its embedded player. |
@@ -89,8 +95,10 @@ keys. Everything is cached for 76 hours, so opening the app again usually sends 
 
 - **The first load takes about a minute.** TMDb mixes rentals in with subscription titles, so every title is
   checked before it is shown.
-- **The DRTV and Viaplay APIs** are undocumented and could stop working at any time.
-- **Some titles can't be opened directly.** TV 2 Play and YouSee open on their home screen.
+- **The DRTV, Viaplay and YouSee APIs** are undocumented and could stop working at any time. YouSee's key is
+  its web app's and can change with a new version of play.yousee.dk.
+- **Some titles can't be opened directly.** TV 2 Play opens on its home screen, and so does YouSee without
+  `yousee.key`.
 - **Age labels are often missing for series**, so series rows get thin when an age is chosen.
 - **Availability can lag** a day or two behind the services.
 

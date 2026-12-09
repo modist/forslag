@@ -2,6 +2,7 @@
 <resources>
     <string name="movies">Film</string>
     <string name="series">Serier</string>
+    <string name="providers">Leverandører</string>
     <string name="loading">Henter…</string>
     <string name="no_key">Der er ingen TMDb-nøgle i denne build. Skriv tmdb.key=… i local.properties og byg igen.</string>
     <string name="bad_key">TMDb afviste nøglen. Tjek tmdb.key i local.properties.</string>

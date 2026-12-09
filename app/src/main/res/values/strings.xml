@@ -3,6 +3,7 @@
     <string name="app_name" translatable="false">Forslag</string>
     <string name="movies">Movies</string>
     <string name="series">Series</string>
+    <string name="providers">Leverandører</string>
     <string name="loading">Loading…</string>
     <string name="no_key">No TMDb key in this build. Put tmdb.key=… in local.properties and build again.</string>
     <string name="bad_key">TMDb refused the key. Check tmdb.key in local.properties.</string>

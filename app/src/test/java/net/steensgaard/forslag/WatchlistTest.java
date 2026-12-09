@@ -68,6 +68,7 @@ public class WatchlistTest {
         himym.rating = 8.2;
         Suggestions.Title drOnly = title(0, false, "Matador", dr);
         drOnly.drPath = "/serie/matador";
+        drOnly.youseePath = "/medie/serie/matador-dr";
         w.toggle(himym, 1);
         w.toggle(drOnly, 2);
 
@@ -78,6 +79,7 @@ public class WatchlistTest {
         assertEquals(2, got.size());
         assertEquals("Matador", got.get(0).name);
         assertEquals("/serie/matador", got.get(0).drPath);
+        assertEquals("/medie/serie/matador-dr", got.get(0).youseePath);
         assertEquals(Arrays.asList(dr2), got.get(0).services);
         Suggestions.Title h = got.get(1);
         assertEquals(1100, h.id);

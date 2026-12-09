@@ -9,6 +9,8 @@ if (localFile.exists()) localFile.withInputStream { local.load(it) }
 def tmdbKey = local.getProperty('tmdb.key') ?: System.getenv('TMDB_KEY') ?: ''
 // Optional: a Movie of the Night key (motn.key or MOTN_KEY) finds the HBO Max, Netflix, Disney+, Prime Video and Apple TV page of a title.
 def motnKey = local.getProperty('motn.key') ?: System.getenv('MOTN_KEY') ?: ''
+// Optional: YouSee Play's web app key (yousee.key or YOUSEE_KEY) reads YouSee's own rows for a "yousee:" service.
+def youseeKey = local.getProperty('yousee.key') ?: System.getenv('YOUSEE_KEY') ?: ''
 
 android {
     namespace 'net.steensgaard.forslag'
@@ -22,6 +24,7 @@ android {
         versionName '1.0'
         buildConfigField 'String', 'TMDB_KEY', '"' + tmdbKey.trim() + '"'
         buildConfigField 'String', 'MOTN_KEY', '"' + motnKey.trim() + '"'
+        buildConfigField 'String', 'YOUSEE_KEY', '"' + youseeKey.trim() + '"'
     }
 
     buildFeatures {

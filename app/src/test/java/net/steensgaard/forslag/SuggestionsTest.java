@@ -261,6 +261,109 @@ public class SuggestionsTest {
     }
 
     @Test
+    public void youseeLinesAreMarked() {
+        Suggestions.Service y = Suggestions.parseService("yousee:YouSee Play,YouSee|dk.yousee.tv.leanback");
+        assertEquals(Suggestions.FROM_YOUSEE, y.source);
+        assertTrue(y.own());
+        assertArrayEquals(new String[] {"YouSee Play", "YouSee"}, y.names);
+        assertEquals(Suggestions.YOUSEE, y.pkg);
+    }
+
+    @Test
+    public void youseeRowUrlAsksForTheRowAndThePackages() {
+        assertEquals("https://secure.yousee.tv/rest/movie/movieinfo?apiversion=2&collectionid=abc"
+                + "&onlypremiumsvod=33567708&flavour=yousee&limit=30",
+                Suggestions.youseeRowUrl(false, "abc", "33567708", 30));
+        assertEquals("https://secure.yousee.tv/rest/movie/tvshow?apiversion=2&collectionid=abc&flavour=yousee&limit=5",
+                Suggestions.youseeRowUrl(true, "abc", "", 5));
+    }
+
+    @Test
+    public void parsesYouseeFilmsWithoutRentals() throws Exception {
+        long now = 1796112803L;
+        JSONObject json = new JSONObject("{\"total\":3,\"movies\":["
+                + "{\"id\":\"COYM0000000000000098\",\"title\":\"By Any Means [YouSee Premiere]\",\"tvod\":true,"
+                + "\"svod\":false,\"year\":\"2026\"},"
+                + "{\"id\":\"CODR0000000000096358\",\"url_id\":\"the-marksman\",\"title\":\"The Marksman\","
+                + "\"tvod\":false,\"svod\":true,\"upcoming\":false,\"year\":\"2021\","
+                + "\"release_date\":\"2021-01-15T00:00:00+01:00\",\"summary_medium\":\"Ranchejeren Jim\","
+                + "\"age_rating\":\"11\",\"genres\":[\"Action\",\"Thriller\"],"
+                + "\"cover_prefix\":\"http://cloud.yousee.tv/covers/\","
+                + "\"cover_prefix_secure\":\"https://secure.cloud.yousee.tv/covers/\","
+                + "\"covers\":{\"small\":\"87x117/m.jpg\",\"xlarge\":\"254x365/m.jpg\"},"
+                + "\"backdrop\":\"https://vod-images.example/b.jpg\",\"available_to_unix\":1898756200},"
+                + "{\"id\":\"COSK1\",\"title\":\"Gone\",\"available_to_unix\":1700000000},"
+                + "{\"id\":\"COSK2\",\"title\":\"Soon\",\"upcoming\":true}]}");
+        List<Suggestions.Title> films = Suggestions.parseYousee(json, false, now);
+        assertEquals(1, films.size());
+        Suggestions.Title t = films.get(0);
+        assertEquals("The Marksman", t.name);
+        assertEquals("/medie/film/CODR0000000000096358", t.youseePath);
+        assertEquals("2021", t.year);
+        assertEquals("2021-01-15", t.date);
+        assertEquals("11", t.age);
+        assertEquals("Ranchejeren Jim", t.overview);
+        assertEquals("https://secure.cloud.yousee.tv/covers/254x365/m.jpg", t.poster);
+        assertEquals("https://vod-images.example/b.jpg", t.backdrop);
+        assertTrue(t.tags.contains("thriller"));
+        assertEquals(0, t.id);
+    }
+
+    @Test
+    public void parsesYouseeSeriesFromEitherListName() throws Exception {
+        String one = "{\"id\":\"babylon-berlin-dr\",\"title\":\"Babylon Berlin\","
+                + "\"artwork\":{\"medium_secure\":\"https://img.example/a.jpg\"},"
+                + "\"imageprefix_secure\":\"https://img.example/\",\"images_sixteenbynine\":{\"large\":\"w.jpg\"}}";
+        for (String list : new String[] {"series", "tvshows"}) {
+            List<Suggestions.Title> got = Suggestions.parseYousee(
+                    new JSONObject("{\"" + list + "\":[" + one + "]}"), true, 0);
+            assertEquals(1, got.size());
+            assertEquals("/medie/serie/babylon-berlin-dr", got.get(0).youseePath);
+            assertEquals("https://img.example/a.jpg", got.get(0).poster);
+            assertEquals("https://img.example/w.jpg", got.get(0).backdrop);
+            assertTrue(got.get(0).tv);
+        }
+        assertTrue(Suggestions.parseYousee(new JSONObject("{\"movies\":[" + one + "]}"), true, 0).isEmpty());
+    }
+
+    @Test
+    public void drtvAudiencesBecomeAgeLabels() throws Exception {
+        assertEquals("15", Suggestions.drtvAge(new JSONObject("{\"code\":\"DR-Voksen\",\"name\":\"Voksen\"}")));
+        assertEquals("7", Suggestions.drtvAge(new JSONObject("{\"code\":\"DR-Ultra\"}")));
+        assertEquals("A", Suggestions.drtvAge(new JSONObject("{\"code\":\"DR-Ramasjang\"}")));
+        assertEquals("", Suggestions.drtvAge(null));
+        List<Suggestions.Title> got = Suggestions.parseDrtv(new JSONObject("{\"items\":[{\"type\":\"program\","
+                + "\"title\":\"Druk\",\"path\":\"/program/druk_1\",\"classification\":{\"code\":\"DR-Voksen\"}}]}"), false);
+        assertEquals("15", got.get(0).age);
+    }
+
+    @Test
+    public void youseeTitlesGetImdbsRatingAndLoseThePackageName() throws Exception {
+        List<Suggestions.Title> got = Suggestions.parseYousee(new JSONObject("{\"movies\":[{\"id\":\"COYM1\","
+                + "\"title\":\"Hit Man [YouSee Premiere]\",\"age_rating\":\"15\","
+                + "\"ratings\":[{\"source\":\"other\",\"rating\":3},{\"source\":\"imdb\",\"rating\":6.5,\"max\":10}]}]}"),
+                false, 0);
+        assertEquals("Hit Man", got.get(0).name);
+        assertEquals(6.5, got.get(0).rating, 0.001);
+        assertEquals("15", got.get(0).age);
+    }
+
+    @Test
+    public void youseeSeriesTakeAgeYearAndCoverFromTheirSeasons() throws Exception {
+        String series = "{\"tvshows\":[{\"id\":\"matador-dr\",\"name\":\"Matador\",\"year\":0,\"packages\":["
+                + "{\"tvod\":true,\"age_rating\":15,\"year\":1990},"
+                + "{\"tvod\":false,\"age_rating\":0,\"year\":1978,\"cover_prefix_secure\":\"https://img.example/\","
+                + "\"covers\":{\"xlarge\":\"m.jpg\"}}]},"
+                + "{\"id\":\"rent-only\",\"name\":\"Rent only\",\"packages\":[{\"tvod\":true,\"age_rating\":11}]}]}";
+        List<Suggestions.Title> got = Suggestions.parseYousee(new JSONObject(series), true, 0);
+        assertEquals(1, got.size());
+        assertEquals("Matador", got.get(0).name);
+        assertEquals("A", got.get(0).age);
+        assertEquals("1978", got.get(0).year);
+        assertEquals("https://img.example/m.jpg", got.get(0).poster);
+    }
+
+    @Test
     public void mixMergesTheSameTitleFromDrtvAndTmdbByName() {
         Suggestions.Service dr = Suggestions.parseService("drtv:DRTV|dk.dr.tvplayer");
         Suggestions.Service nf = Suggestions.parseService("Netflix|com.netflix.ninja");

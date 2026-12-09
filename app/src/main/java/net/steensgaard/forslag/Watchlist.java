@@ -67,7 +67,7 @@ final class Watchlist {
                         .put("date", t.date).put("overview", t.overview).put("poster", t.poster)
                         .put("backdrop", t.backdrop).put("rating", t.rating).put("age", t.age)
                         .put("netflix", t.netflixId).put("disney", t.disneyId).put("dr", t.drPath)
-                        .put("viaplay", t.viaplayPath).put("services", services).put("at", savedAt.get(key(t))));
+                        .put("viaplay", t.viaplayPath).put("yousee", t.youseePath).put("services", services).put("at", savedAt.get(key(t))));
             }
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -98,6 +98,7 @@ final class Watchlist {
                 t.disneyId = o.optString("disney", "");
                 t.drPath = o.optString("dr", "");
                 t.viaplayPath = o.optString("viaplay", "");
+                t.youseePath = o.optString("yousee", "");
                 JSONArray on = o.optJSONArray("services");
                 for (Suggestions.Service s : services) {
                     for (int j = 0; on != null && j < on.length(); j++) {

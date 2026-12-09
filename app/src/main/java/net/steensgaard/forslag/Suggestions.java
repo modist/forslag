@@ -22,15 +22,16 @@ final class Suggestions {
 
     static final String NETFLIX = "com.netflix.ninja", DISNEY = "com.disney.disneyplus", DRTV = "dk.dr.tvplayer",
             VIAPLAY = "com.viaplay.android", HBO = "com.wbd.stream",
-            PRIME = "com.amazon.amazonvideo.livingroom", APPLE = "com.apple.atve.androidtv.appletv";
+            PRIME = "com.amazon.amazonvideo.livingroom", APPLE = "com.apple.atve.androidtv.appletv",
+            YOUSEE = "dk.yousee.tv.leanback";
     /** Where a service's titles come from: TMDb, or the service's own catalogue. */
-    static final String FROM_TMDB = "tmdb", FROM_DRTV = "drtv", FROM_VIAPLAY = "viaplay";
+    static final String FROM_TMDB = "tmdb", FROM_DRTV = "drtv", FROM_VIAPLAY = "viaplay", FROM_YOUSEE = "yousee";
 
     /** One line of the services list in config.xml, and the TMDb provider it matched. */
     static final class Service {
         final String[] names;
         final String pkg;
-        /** FROM_TMDB, FROM_DRTV or FROM_VIAPLAY. */
+        /** FROM_TMDB, FROM_DRTV, FROM_VIAPLAY or FROM_YOUSEE. */
         final String source;
         int providerId = -1;
         String providerName;
@@ -68,8 +69,11 @@ final class Suggestions {
         double rating;
         /** The age label from the service's own catalogue (Viaplay's "A", "7", "11", "15"); "" where it gives none. */
         String age = "";
-        /** What the apps open a title by: Netflix and Disney+ ids from Wikidata, DRTV's and Viaplay's own paths. */
-        String netflixId = "", disneyId = "", drPath = "", viaplayPath = "";
+        /**
+         * What the apps open a title by: Netflix and Disney+ ids from Wikidata, DRTV's, Viaplay's and YouSee's own
+         * paths (YouSee's is "/medie/film/{id}" or "/medie/serie/{id}" on play.yousee.dk).
+         */
+        String netflixId = "", disneyId = "", drPath = "", viaplayPath = "", youseePath = "";
         /** Links to the title by app package, from Movie of the Night, once asked (see motnPath). */
         final Map<String, String> links = new HashMap<>();
         boolean linksAsked;
@@ -92,6 +96,7 @@ final class Suggestions {
             if (backdrop.isEmpty()) backdrop = o.backdrop;
             if (drPath.isEmpty()) drPath = o.drPath;
             if (viaplayPath.isEmpty()) viaplayPath = o.viaplayPath;
+            if (youseePath.isEmpty()) youseePath = o.youseePath;
             genres.addAll(o.genres);
             tags.addAll(o.tags);
         }
@@ -246,13 +251,13 @@ final class Suggestions {
     };
 
     /**
-     * "HBO Max,Max|com.wbd.stream", or "drtv:DRTV|dk.dr.tvplayer" and "viaplay:Viaplay|com.viaplay.android" for
-     * those services' own catalogues; null without a name.
+     * "HBO Max,Max|com.wbd.stream", or "drtv:DRTV|dk.dr.tvplayer", "viaplay:Viaplay|com.viaplay.android" and
+     * "yousee:YouSee Play|dk.yousee.tv.leanback" for those services' own catalogues; null without a name.
      */
     static Service parseService(String line) {
         line = line.trim();
         String source = FROM_TMDB;
-        for (String own : new String[] {FROM_DRTV, FROM_VIAPLAY}) {
+        for (String own : new String[] {FROM_DRTV, FROM_VIAPLAY, FROM_YOUSEE}) {
             if (line.startsWith(own + ":")) {
                 source = own;
                 line = line.substring(own.length() + 1);
@@ -582,6 +587,7 @@ final class Suggestions {
             t.date = t.year;
             t.overview = str(r, "shortDescription");
             t.drPath = str(r, "path");
+            t.age = drtvAge(r.optJSONObject("classification"));
             // Series carry categories ("dokumentar", "underholdning", "krimi"), films only keywords
             // ("editorialptaxsub_thriller/krimi").
             JSONArray categories = r.optJSONArray("categories");
@@ -601,6 +607,20 @@ final class Suggestions {
             if (!t.name.isEmpty() && t.drPath.startsWith("/")) out.add(t);
         }
         return out;
+    }
+
+    /**
+     * DR's audience as one of Denmark's labels, so the Age button keeps DR titles too: Ramasjang (small children) is
+     * for all, Ultra (8 to 12) is 7, and Voksen (DR's grown-up channels) is 15. Most series (shows) have none.
+     */
+    static String drtvAge(JSONObject classification) {
+        String code = classification == null ? "" : str(classification, "code");
+        switch (code) {
+            case "DR-Ramasjang": return "A";
+            case "DR-Ultra": return "7";
+            case "DR-Voksen": return "15";
+            default: return "";
+        }
     }
 
     /** DR's image URLs carry the size to scale to; theirs is 1440x2160, far more than a tile needs. */
@@ -711,6 +731,128 @@ final class Suggestions {
     /** Viaplay's image URLs carry the size to scale to. */
     static String viaplaySize(String url, int width, int height) {
         return url.replaceFirst("width=\\d+&height=\\d+", "width=" + width + "&height=" + height);
+    }
+
+    static final String YOUSEE_API = "https://secure.yousee.tv/rest/movie";
+
+    /**
+     * One of YouSee Play's editorial rows, as its web app asks for it (unofficial API; needs the web app's x-api-key):
+     * films from movieinfo, series from tvshow, by the row's collection id. packages is the onlypremiumsvod value the
+     * web app sends for the household's subscription.
+     */
+    static String youseeRowUrl(boolean tv, String collectionId, String packages, int limit) {
+        return YOUSEE_API + (tv ? "/tvshow" : "/movieinfo") + "?apiversion=2&collectionid=" + encode(collectionId)
+                + (packages.isEmpty() ? "" : "&onlypremiumsvod=" + encode(packages)) + "&flavour=yousee&limit=" + limit;
+    }
+
+    /**
+     * Films or series from a YouSee Play row, in YouSee's order. Rentals (tvod) are left out, and so are titles not
+     * available at nowUnix (seconds): the YouSee app only shows a spinner for a rental that was not rented. The path
+     * opens the title in the YouSee app: films by their id, series by theirs (a slug like "babylon-berlin-dr").
+     */
+    static List<Title> parseYousee(JSONObject json, boolean tv, long nowUnix) {
+        List<Title> out = new ArrayList<>();
+        JSONArray items = tv ? (json.optJSONArray("series") != null ? json.optJSONArray("series")
+                : json.optJSONArray("tvshows")) : json.optJSONArray("movies");
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject r = items.optJSONObject(i);
+            if (r == null || r.optBoolean("tvod") || r.optBoolean("upcoming")) continue;
+            long from = r.optLong("available_from_unix", 0), to = r.optLong("available_to_unix", 0);
+            if ((from > 0 && from > nowUnix) || (to > 0 && to < nowUnix)) continue;
+            String id = str(r, "id");
+            if (id.isEmpty()) continue;
+            Title t = new Title();
+            t.tv = tv;
+            t.name = !str(r, "title").isEmpty() ? str(r, "title") : str(r, "presentable_title");
+            if (t.name.isEmpty()) t.name = str(r, "name");
+            // "By Any Means [YouSee Premiere]": the bracket names the package, not the film.
+            t.name = t.name.replaceFirst("\\s*\\[[^\\]]*\\]\\s*$", "");
+            // IMDb's rating, as YouSee shows it: ratings [{"source":"imdb","rating":6.5,...}].
+            JSONArray ratings = r.optJSONArray("ratings");
+            for (int k = 0; ratings != null && k < ratings.length(); k++) {
+                JSONObject rj = ratings.optJSONObject(k);
+                if (rj != null && t.rating == 0 && "imdb".equalsIgnoreCase(str(rj, "source")))
+                    t.rating = rj.optDouble("rating", 0);
+            }
+            String year = str(r, "year");
+            if (year.isEmpty()) year = str(r, "production_year");
+            t.year = year.matches("\\d{4}") ? year : "";
+            String release = str(r, "release_date");
+            t.date = release.length() >= 10 && release.startsWith(t.year) ? release.substring(0, 10) : t.year;
+            for (String key : new String[] {"summary_medium", "summary_short", "summary_long", "description", "summary"}) {
+                if (t.overview.isEmpty()) t.overview = str(r, key);
+            }
+            String age = str(r, "age_rating");
+            // A series has no age, year or cover of its own: its seasons (packages) do. Age 0 is YouSee's "for all".
+            JSONArray seasons = tv ? r.optJSONArray("packages") : null;
+            boolean anyIncluded = seasons == null || seasons.length() == 0;
+            JSONObject firstSeason = null;
+            for (int s = 0; seasons != null && s < seasons.length(); s++) {
+                JSONObject sj = seasons.optJSONObject(s);
+                if (sj == null || sj.optBoolean("tvod")) continue;
+                anyIncluded = true;
+                if (firstSeason == null) firstSeason = sj;
+                if (age.isEmpty() || age.equals("0")) age = str(sj, "age_rating");
+            }
+            if (!anyIncluded) continue;
+            if (age.equals("0")) age = "A";
+            if (age.matches("A|7|11|15")) t.age = age;
+            if (t.year.isEmpty() && firstSeason != null && str(firstSeason, "year").matches("\\d{4}")) {
+                t.year = str(firstSeason, "year");
+                t.date = t.year;
+            }
+            JSONArray genres = r.optJSONArray("genres");
+            for (int g = 0; genres != null && g < genres.length(); g++) {
+                JSONObject gj = genres.optJSONObject(g);
+                String word = gj != null ? (str(gj, "name").isEmpty() ? str(gj, "title") : str(gj, "name"))
+                        : genres.optString(g, "");
+                if (!word.isEmpty()) t.tags.add(word.toLowerCase(Locale.ROOT));
+            }
+            t.poster = youseePoster(r);
+            if (t.poster.isEmpty() && firstSeason != null) t.poster = youseePoster(firstSeason);
+            t.backdrop = str(r, "backdrop_secure");
+            if (t.backdrop.isEmpty()) t.backdrop = https(str(r, "backdrop"));
+            String wide = youseeWide(r);
+            if (t.backdrop.isEmpty()) t.backdrop = wide;
+            if (t.poster.isEmpty()) t.poster = wide;
+            t.youseePath = (tv ? "/medie/serie/" : "/medie/film/") + encode(id);
+            if (!t.name.isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
+    /** A film's cover (254x365, close to a tile) or a series' artwork; https only, as Android blocks plain http. */
+    private static String youseePoster(JSONObject r) {
+        JSONObject covers = r.optJSONObject("covers");
+        String prefix = str(r, "cover_prefix_secure");
+        if (prefix.isEmpty()) prefix = https(str(r, "cover_prefix"));
+        if (covers != null && !prefix.isEmpty()) {
+            for (String size : new String[] {"xlarge", "big", "large", "maxi"}) {
+                if (!str(covers, size).isEmpty()) return prefix + str(covers, size);
+            }
+        }
+        JSONObject artwork = r.optJSONObject("artwork");
+        if (artwork != null) {
+            for (String size : new String[] {"large_secure", "medium_secure"}) {
+                if (!str(artwork, size).isEmpty()) return str(artwork, size);
+            }
+        }
+        return "";
+    }
+
+    /** A wide (16:9) picture, as YouSee's web app shows series. */
+    private static String youseeWide(JSONObject r) {
+        JSONObject wide = r.optJSONObject("images_sixteenbynine");
+        String prefix = str(r, "imageprefix_secure");
+        if (wide == null || prefix.isEmpty()) return "";
+        for (String size : new String[] {"large", "xlarge", "xxlarge"}) {
+            if (!str(wide, size).isEmpty()) return prefix + str(wide, size);
+        }
+        return "";
+    }
+
+    private static String https(String url) {
+        return url.startsWith("http://") ? "https://" + url.substring(7) : url;
     }
 
     static final String MOTN_API = "https://api.movieofthenight.com/v4";

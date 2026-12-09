@@ -20,7 +20,9 @@
         <item>Disney Plus|com.disney.disneyplus</item>
         <item>viaplay:Viaplay|com.viaplay.android</item>
         <item>Amazon Prime Video|com.amazon.amazonvideo.livingroom</item>
-        <item>YouSee Play,YouSee|dk.yousee.tv.leanback</item>
+        <!-- "yousee:" reads YouSee Play's own rows (yousee_movies, yousee_series below) and opens titles directly in
+             the YouSee app; it needs yousee.key, and without it this line uses TMDb like the others. -->
+        <item>yousee:YouSee Play,YouSee|dk.yousee.tv.leanback</item>
         <!-- Apple TV (formerly Apple TV+) by TMDb id: TMDb's "Apple TV" name is also Apple's rental store. -->
         <item>350,Apple TV Plus,Apple TV+|com.apple.atve.androidtv.appletv</item>
     </string-array>
@@ -30,8 +32,15 @@
     <string name="drtv_movies" translatable="false">409048</string>
     <string name="drtv_series" translatable="false">339631</string>
 
+    <!-- YouSee Play's rows for the two rows (secure.yousee.tv, the web app's unofficial API), by collection id:
+         "De største nye film" and "De største serier lige nu" from its front page. Rentals are left out.
+         yousee_packages is the onlypremiumsvod value play.yousee.dk sends for this household's subscription. -->
+    <string name="yousee_movies" translatable="false">6a1d2da9057c30e15c952903</string>
+    <string name="yousee_series" translatable="false">6a7ad02a2763278f31c34b45</string>
+    <string name="yousee_packages" translatable="false">33567708</string>
+
     <!-- Titles per row. -->
-    <integer name="per_row">30</integer>
+    <integer name="per_row">90</integer>
     <!-- Leave out titles with fewer TMDb votes: keeps out titles that are popular elsewhere but unknown here.
          Danish titles get few votes; 50 still leaves DR TV about 30 movies and 30 series. -->
     <integer name="min_votes">50</integer>
@@ -40,7 +49,7 @@
     <!-- The age groups the Age button steps through, youngest first, named by age_group_names in strings.xml.
          Each is the region's certifications on TMDb (/certification/movie/list) joined with |; Denmark's are
          A (for all), 7, 11 and 15. A chosen group keeps the titles with one of its labels; titles without a label
-         are left out (TMDb has few for series, and DR gives none). No items: no Age button. -->
+         are left out (TMDb has few for series, and DR none for most series). No items: no Age button. -->
     <string-array name="age_groups" translatable="false">
         <item>A|7</item>
         <item>11</item>

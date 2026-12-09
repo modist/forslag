@@ -100,6 +100,11 @@ public class MainActivity extends Activity {
     private final Runnable applyAge = () -> {
         for (Section s : new Section[] {movies, series}) s.choose(s.genres);
     };
+    /** The provider tab chosen: a service's package, or "" for all. One at a time; All again on every launch. */
+    private volatile String provider = "";
+    /** The provider tabs (All first, its tag ""), above the movies; filled once the first load knows the services. */
+    private LinearLayout providerStrip;
+    private final List<TextView> providerTabs = new ArrayList<>();
     /** How the rows are ordered: one of Suggestions.ORDERS. Kept between launches. */
     private String order;
     private boolean loading;
@@ -250,7 +255,8 @@ public class MainActivity extends Activity {
             final List<Suggestions.Genre> g = new ArrayList<>(chosen);
             final boolean top = topRated;
             final String maxAge = age;
-            final String key = key(g, top, maxAge);
+            final String from = provider;
+            final String key = key(g, top, maxAge, from);
             if (key.equals(showing)) return;
             if (chosen != genres) {
                 genres.clear();
@@ -269,7 +275,7 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 List<Suggestions.Title> titles;
                 try {
-                    titles = buildRow(tv, g, top, maxAge);
+                    titles = buildRow(tv, g, top, maxAge, from);
                 } catch (Exception e) {
                     Log.w(TAG, "genre " + key + ": " + e);
                     titles = null;
@@ -289,11 +295,72 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** What a section keeps a fetched row under: its genre, whether only top rated titles were asked for, and the age. */
-    private static String key(List<Suggestions.Genre> gs, boolean top, String maxAge) {
+    /**
+     * What a section keeps a fetched row under: its genre, whether only top rated titles were asked for, the age, and
+     * the provider.
+     */
+    private static String key(List<Suggestions.Genre> gs, boolean top, String maxAge, String from) {
         StringBuilder b = new StringBuilder();
         for (Suggestions.Genre g : gs) b.append(b.length() > 0 ? "+" : "").append(g.key);
-        return (gs.isEmpty() ? "all" : b.toString()) + (top ? ":top" : "") + (maxAge.isEmpty() ? "" : ":age" + maxAge);
+        return (gs.isEmpty() ? "all" : b.toString()) + (top ? ":top" : "") + (maxAge.isEmpty() ? "" : ":age" + maxAge)
+                + (from.isEmpty() ? "" : ":on" + from);
+    }
+
+    /** The provider row above the movies: its label and a strip for the tabs, which come with the first load. */
+    private void buildProviders(LinearLayout rows) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(4), 0, dp(6));
+        TextView name = text(13, Typeface.BOLD, 0xE6FFFFFF);
+        name.setText(R.string.providers);
+        name.setPadding(0, 0, dp(16), 0);
+        head.addView(name);
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        providerStrip = new LinearLayout(this);
+        providerStrip.setOrientation(LinearLayout.HORIZONTAL);
+        scroll.addView(providerStrip);
+        head.addView(scroll, new LinearLayout.LayoutParams(0, -2, 1f));
+        block(rows).addView(head);
+    }
+
+    /** All, then a tab per service found, in config.xml's order. Built again if the services found change. */
+    private void showProviders() {
+        providerStrip.removeAllViews();
+        providerTabs.clear();
+        providerStrip.addView(providerTab("", getString(R.string.genre_all)));
+        for (Suggestions.Service s : found) providerStrip.addView(providerTab(s.pkg, s.label()));
+        markProviders();
+    }
+
+    private TextView providerTab(String pkg, String label) {
+        TextView t = text(13, Typeface.NORMAL, 0xFFFFFFFF);
+        t.setText(label);
+        t.setPadding(dp(12), dp(4), dp(12), dp(4));
+        t.setBackground(tabBackground());
+        t.setTextColor(new ColorStateList(new int[][] {{android.R.attr.state_selected}, {}},
+                new int[] {0xFF15171C, 0xFFFFFFFF}));
+        t.setFocusable(true);
+        t.setTag(pkg);
+        t.setOnClickListener(v -> chooseProvider(pkg));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(0, 0, dp(6), 0);
+        t.setLayoutParams(lp);
+        providerTabs.add(t);
+        return t;
+    }
+
+    private void markProviders() {
+        for (TextView t : providerTabs) t.setSelected(provider.equals(t.getTag()));
+    }
+
+    /** OK on a provider tab: only that service's titles in both rows (All: every service), each in the genre it shows. */
+    private void chooseProvider(String pkg) {
+        if (pkg.equals(provider)) return;
+        provider = pkg;
+        markProviders();
+        for (Section s : new Section[] {movies, series}) s.choose(s.genres);
     }
 
     /** The next age group on OK: all, then each group from the youngest, then all again. The rows follow when it rests. */
@@ -506,6 +573,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, 0, 1f);
         rlp.setMargins(dp(-48), 0, dp(-48), 0);
         col.addView(rowsFrame, rlp);
+        buildProviders(rows);
         movies = new Section(rows, false, R.string.movies);
         series = new Section(rows, true, R.string.series);
         // Saved for later, at the bottom.
@@ -1012,6 +1080,10 @@ public class MainActivity extends Activity {
         List<Suggestions.Service> services = new ArrayList<>();
         for (String line : getResources().getStringArray(R.array.services)) {
             Suggestions.Service s = Suggestions.parseService(line);
+            // YouSee's own catalogue needs its web app's key (yousee.key); without it, TMDb's list as before.
+            if (s != null && s.source.equals(Suggestions.FROM_YOUSEE) && BuildConfig.YOUSEE_KEY.isEmpty()) {
+                s = new Suggestions.Service(s.names, s.pkg, Suggestions.FROM_TMDB);
+            }
             if (s != null) services.add(s);
         }
         return services;
@@ -1384,8 +1456,8 @@ public class MainActivity extends Activity {
                     else r.unmatched.add(s.names[0]);
                 }
                 found = usable;
-                r.movies = buildRow(false, Collections.emptyList(), top, maxAge);
-                r.series = buildRow(true, Collections.emptyList(), top, maxAge);
+                r.movies = buildRow(false, Collections.emptyList(), top, maxAge, "");
+                r.series = buildRow(true, Collections.emptyList(), top, maxAge, "");
                 if (usable.isEmpty()) r.error = R.string.no_services;
                 else if (r.movies.isEmpty() && r.series.isEmpty()) r.error = R.string.nothing;
             } catch (Tmdb.KeyRefused e) {
@@ -1403,10 +1475,18 @@ public class MainActivity extends Activity {
      * what each service really streams, and links looked up. With an age group, only titles with one of its labels.
      * Runs off the main thread.
      */
-    private List<Suggestions.Title> buildRow(boolean tv, List<Suggestions.Genre> genres, boolean top, String maxAge)
-            throws Exception {
+    private List<Suggestions.Title> buildRow(boolean tv, List<Suggestions.Genre> genres, boolean top, String maxAge,
+            String from) throws Exception {
         double minRating = top ? topMin : 0;
         List<Suggestions.Service> services = found;
+        // One provider chosen: only its titles, the whole row for it.
+        if (!from.isEmpty()) {
+            List<Suggestions.Service> one = new ArrayList<>();
+            for (Suggestions.Service s : services) {
+                if (s.pkg.equals(from)) one.add(s);
+            }
+            services = one;
+        }
         List<List<Suggestions.Title>> lists = new ArrayList<>();
         for (Suggestions.Service s : services) {
             List<Suggestions.Title> l = new ArrayList<>();
@@ -1418,6 +1498,13 @@ public class MainActivity extends Activity {
                     l = Suggestions.matchingAll(genres, l);
                 } else if (s.source.equals(Suggestions.FROM_VIAPLAY)) {
                     l = viaplay(tv, genres);
+                } else if (s.source.equals(Suggestions.FROM_YOUSEE)) {
+                    // YouSee's rows are not by genre either; the tab keeps the titles YouSee tags with it.
+                    l = Suggestions.parseYousee(tmdb.open(Suggestions.youseeRowUrl(tv,
+                            getString(tv ? R.string.yousee_series : R.string.yousee_movies),
+                            getString(R.string.yousee_packages), perRow), "x-api-key", BuildConfig.YOUSEE_KEY),
+                            tv, System.currentTimeMillis() / 1000);
+                    l = Suggestions.matchingAll(genres, l);
                 } else {
                     l = Suggestions.parseDiscover(tmdb.json(
                             Suggestions.discoverPath(tv, s.providerId, region, language, minVotes, genres, minRating,
@@ -1433,8 +1520,9 @@ public class MainActivity extends Activity {
             }
             // TMDb was asked for these ratings already; DR's and Viaplay's own lists are filtered here.
             if (minRating > 0 && s.own()) l = Suggestions.rated(l, minRating);
-            // The same for the age: DR gives no age labels, so DRTV's titles drop out when an age is chosen.
-            if (s.own()) l = Suggestions.forAge(l, maxAge);
+            // The same for the age: titles without a label drop out when an age is chosen. DRTV is left as it is:
+            // most DR series have no label, and DR's own lists are fine for the household as they are.
+            if (s.own() && !s.source.equals(Suggestions.FROM_DRTV)) l = Suggestions.forAge(l, maxAge);
             lists.add(l);
         }
         // Each service's share of the row, plus a few for titles that turn out to be rentals, checked in parallel;
@@ -1591,11 +1679,14 @@ public class MainActivity extends Activity {
         boolean any = !r.movies.isEmpty() || !r.series.isEmpty();
         if (any) {
             loadedAt = System.currentTimeMillis();
+            // A load fills both rows from every service, so the provider tabs go back to All.
+            provider = "";
+            showProviders();
             for (Section s : new Section[] {movies, series}) {
                 s.reset();
-                s.fetched.put(key(Collections.emptyList(), r.top, r.age), s.tv ? r.series : r.movies);
+                s.fetched.put(key(Collections.emptyList(), r.top, r.age, ""), s.tv ? r.series : r.movies);
                 fill(s, s.tv ? r.series : r.movies);
-                s.showing = key(Collections.emptyList(), r.top, r.age);
+                s.showing = key(Collections.emptyList(), r.top, r.age, "");
                 s.enableTabs();
                 topToggle.setFocusable(true);
                 sortButton.setFocusable(true);
@@ -1827,6 +1918,9 @@ public class MainActivity extends Activity {
             url = "https://www.dr.dk/drtv" + t.drPath;
         } else if (s.pkg.equals(Suggestions.VIAPLAY) && !t.viaplayPath.isEmpty()) {
             url = "https://viaplay.dk" + t.viaplayPath;
+        } else if (s.pkg.equals(Suggestions.YOUSEE) && !t.youseePath.isEmpty()) {
+            // Opens the YouSee app's player on the title (tested on a Philips Android TV); rentals never get a path.
+            url = "https://play.yousee.dk" + t.youseePath;
         } else {
             return null;
         }
