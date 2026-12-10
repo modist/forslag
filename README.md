@@ -3,6 +3,10 @@
 An Android TV app that shows what's included in your own streaming subscriptions right now, on one screen.
 *Forslag* is Danish for "suggestions".
 
+It runs on any TV or box with Android TV or Google TV, Android 8.0 or newer: TVs from Sony, Philips, TCL, Hisense
+and others, Chromecast with Google TV, Nvidia Shield and the like. Install it and it appears with your other apps,
+operated with the remote alone.
+
 ![The front page: a movie row and a series row, with Sort, Age and Top rated at the top and the services' logos beside the plot](screenshots/main.jpg)
 
 [![A one-minute video of Forslag on a TV](https://img.youtube.com/vi/KY-__0FU64A/maxresdefault.jpg)](https://youtu.be/KY-__0FU64A)
@@ -26,17 +30,6 @@ An Android TV app that shows what's included in your own streaming subscriptions
 ![Detail page with the saved and trailer icons on the poster](screenshots/detail.jpg)
 
 ![An actor's page with their films on your services](screenshots/actor.jpg)
-
-## Clean Your TV
-
-Forslag works as a module card in [Clean Your TV](https://github.com/Gathin23/cleanyourtv), a clean
-Android TV launcher. Install Forslag and it shows up as a card in the launcher's dock, labelled "Forslag" in
-Forslag's yellow, and the card opens the app.
-
-Nothing needs to be set up. The card is declared in
-[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml), with the `com.gathin.tvhome.category.DOCK_CARD`
-category, and in [`module_card.xml`](app/src/main/res/xml/module_card.xml), which gives its label, caption and
-colour. The format is described in `docs/modules.md` in the Clean Your TV repository.
 
 ## Set up
 
@@ -103,7 +96,14 @@ keys. Everything is cached for 76 hours, so opening the app again usually sends 
 - **Age labels are often missing for series**, so series rows get thin when an age is chosen.
 - **Availability can lag** a day or two behind the services.
 
-Tested on a Philips Android TV running Android 11.
+Tested on a Philips Android TV running Android 11. Other Android TV and Google TV devices from Android 8.0 should
+work the same way; tell us in an issue if one doesn't.
+
+## Clean Your TV
+
+Forslag also shows up as a card in the dock of [Clean Your TV](https://github.com/Gathin23/cleanyourtv), an
+Android TV launcher, if you use it. Nothing needs to be set up; the card is declared in
+[`module_card.xml`](app/src/main/res/xml/module_card.xml).
 
 ## Licence
 

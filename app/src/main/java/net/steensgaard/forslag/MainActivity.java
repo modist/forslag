@@ -327,7 +327,8 @@ public class MainActivity extends Activity {
         providerStrip.setOrientation(LinearLayout.VERTICAL);
         providerStrip.setGravity(Gravity.END);
         providerStrip.setContentDescription(getString(R.string.providers));
-        top.addView(providerStrip, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+        // Centred between the buttons above and the movies below: see the controls' layout listener.
+        top.addView(providerStrip, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.END));
     }
 
     /** All, then a tab per service found, in config.xml's order, PROVIDERS_PER_LINE to a line. Built again if the services change. */
@@ -601,6 +602,13 @@ public class MainActivity extends Activity {
         controls.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int max = Math.max(0, Math.min(titleMax, l - dp(24)));
             if (title.getMaxWidth() != max) title.post(() -> title.setMaxWidth(max));
+            // Half the buttons' height down from the centre centres the logos in the room under the buttons.
+            FrameLayout.LayoutParams plp = (FrameLayout.LayoutParams) providerStrip.getLayoutParams();
+            int down = (b - t) / 2;
+            if (plp.topMargin != down) providerStrip.post(() -> {
+                plp.topMargin = down;
+                providerStrip.setLayoutParams(plp);
+            });
         });
         buildProviders(top);
         meta = oneLine(text(15, Typeface.NORMAL, accent));
