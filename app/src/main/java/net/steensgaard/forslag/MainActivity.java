@@ -5,8 +5,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -71,6 +76,10 @@ public class MainActivity extends Activity {
     private static final int POSTER_W = 180;
     /** A poster tile in the rows, in dp: small enough that the top of a third row shows under two. */
     private static final int TILE_W = 86, TILE_H = 127;
+    /** The height of a provider tab, in dp. */
+    private static final int PROVIDER_H = 28;
+    /** How many provider tabs go on a line, right of the plot. */
+    private static final int PROVIDERS_PER_LINE = 5;
     /** How many actors the detail page names. */
     private static final int CAST_MAX = 6;
     /** How many of an actor's best-known titles are checked for your services. */
@@ -102,9 +111,12 @@ public class MainActivity extends Activity {
     };
     /** The provider tab chosen: a service's package, or "" for all. One at a time; All again on every launch. */
     private volatile String provider = "";
-    /** The provider tabs (All first, its tag ""), above the movies; filled once the first load knows the services. */
+    /**
+     * The provider tabs (All first, its tag ""), each service by its own TV banner, in a strip under the header that
+     * stays while the rows scroll; filled once the first load knows the services.
+     */
     private LinearLayout providerStrip;
-    private final List<TextView> providerTabs = new ArrayList<>();
+    private final List<View> providerTabs = new ArrayList<>();
     /** How the rows are ordered: one of Suggestions.ORDERS. Kept between launches. */
     private String order;
     private boolean loading;
@@ -306,53 +318,113 @@ public class MainActivity extends Activity {
                 + (from.isEmpty() ? "" : ":on" + from);
     }
 
-    /** The provider row above the movies: its label and a strip for the tabs, which come with the first load. */
-    private void buildProviders(LinearLayout rows) {
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(0, dp(4), 0, dp(6));
-        TextView name = text(13, Typeface.BOLD, 0xE6FFFFFF);
-        name.setText(R.string.providers);
-        name.setPadding(0, 0, dp(16), 0);
-        head.addView(name);
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
+    /**
+     * The provider tabs, in the header's right corner under the buttons and right of the plot: they filter both rows,
+     * so they stay in view while the rows scroll, as the buttons do. Logos only; their name is said to TalkBack.
+     */
+    private void buildProviders(FrameLayout top) {
         providerStrip = new LinearLayout(this);
-        providerStrip.setOrientation(LinearLayout.HORIZONTAL);
-        scroll.addView(providerStrip);
-        head.addView(scroll, new LinearLayout.LayoutParams(0, -2, 1f));
-        block(rows).addView(head);
+        providerStrip.setOrientation(LinearLayout.VERTICAL);
+        providerStrip.setGravity(Gravity.END);
+        providerStrip.setContentDescription(getString(R.string.providers));
+        top.addView(providerStrip, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
     }
 
-    /** All, then a tab per service found, in config.xml's order. Built again if the services found change. */
+    /** All, then a tab per service found, in config.xml's order, PROVIDERS_PER_LINE to a line. Built again if the services change. */
     private void showProviders() {
         providerStrip.removeAllViews();
         providerTabs.clear();
-        providerStrip.addView(providerTab("", getString(R.string.genre_all)));
-        for (Suggestions.Service s : found) providerStrip.addView(providerTab(s.pkg, s.label()));
+        List<View> tabs = new ArrayList<>();
+        tabs.add(providerTab("", getString(R.string.genre_all)));
+        for (Suggestions.Service s : found) tabs.add(providerTab(s.pkg, s.label()));
+        LinearLayout line = null;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (i % PROVIDERS_PER_LINE == 0) {
+                line = new LinearLayout(this);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                if (i > 0) lp.setMargins(0, dp(6), 0, 0);
+                providerStrip.addView(line, lp);
+            }
+            line.addView(tabs.get(i));
+        }
         markProviders();
     }
 
-    private TextView providerTab(String pkg, String label) {
-        TextView t = text(13, Typeface.NORMAL, 0xFFFFFFFF);
-        t.setText(label);
-        t.setPadding(dp(12), dp(4), dp(12), dp(4));
-        t.setBackground(tabBackground());
-        t.setTextColor(new ColorStateList(new int[][] {{android.R.attr.state_selected}, {}},
-                new int[] {0xFF15171C, 0xFFFFFFFF}));
-        t.setFocusable(true);
-        t.setTag(pkg);
-        t.setOnClickListener(v -> chooseProvider(pkg));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMargins(0, 0, dp(6), 0);
-        t.setLayoutParams(lp);
-        providerTabs.add(t);
-        return t;
+    /** A service's tab shows its banner (its logo, if it has no banner); All, or an app without either, its name. */
+    private View providerTab(String pkg, String label) {
+        Drawable logo = pkg.isEmpty() ? null : banner(pkg, dp(PROVIDER_H - 6) * 16 / 9, dp(PROVIDER_H - 6));
+        View v;
+        if (logo == null) {
+            TextView t = text(13, Typeface.NORMAL, 0xFFFFFFFF);
+            t.setText(label);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(14), 0, dp(14), 0);
+            t.setTextColor(new ColorStateList(new int[][] {{android.R.attr.state_selected}, {}},
+                    new int[] {0xFF15171C, 0xFFFFFFFF}));
+            v = t;
+        } else {
+            ImageView i = new ImageView(this);
+            i.setImageDrawable(logo);
+            i.setScaleType(ImageView.ScaleType.CENTER);
+            i.setPadding(dp(3), dp(3), dp(3), dp(3));
+            i.setContentDescription(label);
+            v = i;
+        }
+        v.setBackground(tabBackground());
+        v.setFocusable(true);
+        v.setTag(pkg);
+        v.setOnClickListener(x -> chooseProvider(pkg));
+        // Faint until chosen or focused, so the chosen one stands out among the logos.
+        v.setOnFocusChangeListener((x, has) -> markProviders());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(PROVIDER_H));
+        lp.setMargins(dp(6), 0, 0, 0);
+        v.setLayoutParams(lp);
+        providerTabs.add(v);
+        return v;
+    }
+
+    /** The app's TV banner, else its logo or icon, fitted in w by h with round corners; null when not installed. */
+    private Drawable banner(String pkg, int w, int h) {
+        PackageManager pm = getPackageManager();
+        Drawable d;
+        try {
+            d = pm.getApplicationBanner(pkg);
+            if (d == null) {
+                Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
+                if (launch != null) d = pm.getActivityBanner(launch);
+            }
+            if (d == null) d = pm.getApplicationLogo(pkg);
+            if (d == null) d = pm.getApplicationIcon(pkg);
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+        if (d == null) return null;
+        d = d.getConstantState() != null ? d.getConstantState().newDrawable().mutate() : d;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Path round = new Path();
+        float r = dp(PROVIDER_H / 2 - 3);
+        round.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+        c.clipPath(round);
+        int iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+        if (iw <= 0 || ih <= 0) {
+            d.setBounds(0, 0, w, h);
+        } else {
+            float scale = Math.min((float) w / iw, (float) h / ih);
+            int dw = Math.round(iw * scale), dh = Math.round(ih * scale);
+            d.setBounds((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2);
+        }
+        d.draw(c);
+        return new BitmapDrawable(getResources(), b);
     }
 
     private void markProviders() {
-        for (TextView t : providerTabs) t.setSelected(provider.equals(t.getTag()));
+        for (View v : providerTabs) {
+            boolean chosen = provider.equals(v.getTag());
+            v.setSelected(chosen);
+            v.setAlpha(chosen || v.hasFocus() ? 1f : 0.55f);
+        }
     }
 
     /** OK on a provider tab: only that service's titles in both rows (All: every service), each in the genre it shows. */
@@ -466,7 +538,7 @@ public class MainActivity extends Activity {
         content = col;
 
         FrameLayout top = new FrameLayout(this);
-        col.addView(top, new LinearLayout.LayoutParams(-1, dp(112)));
+        col.addView(top, new LinearLayout.LayoutParams(-1, dp(140)));
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         top.addView(header, new FrameLayout.LayoutParams(-1, -1));
@@ -530,11 +602,12 @@ public class MainActivity extends Activity {
             int max = Math.max(0, Math.min(titleMax, l - dp(24)));
             if (title.getMaxWidth() != max) title.post(() -> title.setMaxWidth(max));
         });
+        buildProviders(top);
         meta = oneLine(text(15, Typeface.NORMAL, accent));
         meta.setPadding(0, dp(6), 0, dp(8));
         header.addView(meta);
         overview = text(15, Typeface.NORMAL, 0xCCFFFFFF);
-        overview.setMaxLines(2);
+        overview.setMaxLines(3);
         overview.setEllipsize(TextUtils.TruncateAt.END);
         overview.setLineSpacing(0, 1.15f);
         header.addView(overview, new LinearLayout.LayoutParams(Math.round(getResources().getDisplayMetrics().widthPixels * 0.6f), -2));
@@ -573,7 +646,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, 0, 1f);
         rlp.setMargins(dp(-48), 0, dp(-48), 0);
         col.addView(rowsFrame, rlp);
-        buildProviders(rows);
         movies = new Section(rows, false, R.string.movies);
         series = new Section(rows, true, R.string.series);
         // Saved for later, at the bottom.

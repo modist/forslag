@@ -3,7 +3,7 @@
 An Android TV app that shows what's included in your own streaming subscriptions right now, on one screen.
 *Forslag* is Danish for "suggestions".
 
-![The front page: a movie row, a series row and a Saved for later row, with Sort, Age and Top rated at the top](screenshots/main.jpg)
+![The front page: a movie row and a series row, with Sort, Age and Top rated at the top and the services' logos beside the plot](screenshots/main.jpg)
 
 [![A one-minute video of Forslag on a TV](https://img.youtube.com/vi/KY-__0FU64A/maxresdefault.jpg)](https://youtu.be/KY-__0FU64A)
 
@@ -12,6 +12,7 @@ An Android TV app that shows what's included in your own streaming subscriptions
 ## What it does
 
 - **Movies and series** from all your services, mixed into one row each.
+- **Service logos** beside the plot. Pick one to see only that service's titles in both rows, or All for every service. The logos are the apps' own TV banners, so a new service brings its logo with it.
 - **Genre tabs** on each row. Turn on more than one to see only the titles that match all of them, such as Drama and Comedy together.
 - **Sort** by Popular, Newest or Rating.
 - **Age** filters by Denmark's age labels.
